@@ -138,7 +138,7 @@ impl Cache {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
             .prepare(
-                "SELECT tab_url, artist_name, song_name, tab_type, rating, saved_at
+                "SELECT tab_url, artist_name, song_name
                  FROM saved_tabs ORDER BY saved_at DESC",
             )
             .map_err(CacheError::Sqlite)?;
@@ -149,9 +149,6 @@ impl Cache {
                     tab_url: row.get(0)?,
                     artist_name: row.get(1)?,
                     song_name: row.get(2)?,
-                    tab_type: TabType::from_str(&row.get::<_, String>(3)?),
-                    rating: row.get(4)?,
-                    saved_at: row.get(5)?,
                 })
             })
             .map_err(CacheError::Sqlite)?;

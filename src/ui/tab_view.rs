@@ -438,7 +438,4 @@ impl TabView {
         }
     }
 
-    pub fn is_scrolling(&self) -> bool {
-        self.scroll_source_id.borrow().is_some()
-    }
 }

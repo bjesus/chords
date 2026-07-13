@@ -31,6 +31,7 @@ pub fn get_voicing(chord_name: &str) -> Option<Voicing> {
 }
 
 /// Look up all voicings for a chord name.
+#[cfg(test)]
 pub fn get_all_voicings(chord_name: &str) -> Vec<Voicing> {
     if let Some(voicings) = CHORD_DB.get(chord_name) {
         return voicings.clone();

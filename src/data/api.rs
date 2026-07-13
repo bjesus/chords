@@ -86,15 +86,7 @@ pub async fn search(query: &str, page: u32) -> Result<SearchResponse, ApiError> 
         });
     }
 
-    let pagination = &data["store"]["page"]["data"]["pagination"];
-    let total_pages = pagination["total"].as_u64().unwrap_or(1) as u32;
-    let current_page = pagination["current"].as_u64().unwrap_or(1) as u32;
-
-    Ok(SearchResponse {
-        results,
-        total_pages,
-        current_page,
-    })
+    Ok(SearchResponse { results })
 }
 
 /// Fetch a single tab page from Ultimate Guitar.

@@ -82,12 +82,10 @@ pub struct TabData {
     pub applicature: Option<HashMap<String, Vec<ChordFingering>>>,
 }
 
-/// Search response with pagination.
+/// Search response.
 #[derive(Debug, Clone)]
 pub struct SearchResponse {
     pub results: Vec<SearchResult>,
-    pub total_pages: u32,
-    pub current_page: u32,
 }
 
 /// A parsed chord with its position in a line.
@@ -176,7 +174,4 @@ pub struct SavedTabSummary {
     pub tab_url: String,
     pub artist_name: String,
     pub song_name: String,
-    pub tab_type: TabType,
-    pub rating: f64,
-    pub saved_at: i64,
 }

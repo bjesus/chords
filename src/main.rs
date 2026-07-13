@@ -19,7 +19,7 @@ fn main() {
     #[cfg(target_os = "windows")]
     let exe_dir = setup_windows_env();
     #[cfg(not(target_os = "windows"))]
-    let exe_dir: Option<std::path::PathBuf> = None;
+    let _exe_dir: Option<std::path::PathBuf> = None;
 
     // Point GSettings at our local compiled schemas (for cargo run without install)
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
