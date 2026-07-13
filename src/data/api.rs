@@ -2,26 +2,28 @@ use once_cell::sync::Lazy;
 use scraper::{Html, Selector};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::models::*;
+use super::net::HostResolver;
 
-const SEARCH_PROXY: &str = "https://proxy.freetar.de/search.php";
-const TAB_PROXY: &str = "https://tabs.proxy.freetar.de/tab/";
-const USER_AGENT: &str = "python-requests/2.31.0";
+const SEARCH_URL: &str = "https://www.ultimate-guitar.com/search.php";
+const TAB_BASE: &str = "https://tabs.ultimate-guitar.com";
 
-/// Shared HTTP client with proper User-Agent.
+/// Shared HTTP client.
 static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
     reqwest::Client::builder()
-        .user_agent(USER_AGENT)
+        .user_agent(ua_generator::ua::spoof_firefox_linux_ua())
+        .dns_resolver(Arc::new(HostResolver::new()))
         .build()
         .expect("Failed to build HTTP client")
 });
 
-/// Fetch search results from the freetar proxy.
+/// Fetch search results from Ultimate Guitar.
 pub async fn search(query: &str, page: u32) -> Result<SearchResponse, ApiError> {
     let url = format!(
         "{}?page={}&search_type=title&value={}",
-        SEARCH_PROXY,
+        SEARCH_URL,
         page,
         urlencoding::encode(query)
     );
@@ -65,7 +67,7 @@ pub async fn search(query: &str, page: u32) -> Result<SearchResponse, ApiError> 
     let mut results = Vec::new();
     for item in results_array {
         let tab_type_str = item["type"].as_str().unwrap_or("");
-        // Skip "Pro" and "Official" types, same as freetar
+        // Skip "Pro" and "Official" types
         if tab_type_str == "Pro" || tab_type_str == "Official" || tab_type_str.is_empty() {
             continue;
         }
@@ -95,7 +97,7 @@ pub async fn search(query: &str, page: u32) -> Result<SearchResponse, ApiError> 
     })
 }
 
-/// Fetch a single tab page from the freetar proxy.
+/// Fetch a single tab page from Ultimate Guitar.
 pub async fn fetch_tab(url_path: &str) -> Result<TabData, ApiError> {
     // url_path is like "artist-slug/song-slug-chords-12345"
     // or "/tab/artist-slug/song-slug-chords-12345"
@@ -103,7 +105,7 @@ pub async fn fetch_tab(url_path: &str) -> Result<TabData, ApiError> {
         .trim_start_matches('/')
         .trim_start_matches("tab/");
 
-    let url = format!("{}{}", TAB_PROXY, clean_path);
+    let url = format!("{}/tab/{}", TAB_BASE, clean_path);
 
     let resp = CLIENT.get(&url).send().await.map_err(ApiError::Network)?;
     let status = resp.status();

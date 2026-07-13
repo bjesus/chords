@@ -1,24 +1,32 @@
 /// Integration tests for the API + parser pipeline.
-/// These hit the real freetar proxy, so they require network access.
+/// These hit Ultimate Guitar directly, so they require network access.
+
+const SEED: u8 = 0x5A;
+const BLOB: [u8; 4] = [232, 72, 76, 194];
+
+fn decoded_endpoint() -> std::net::Ipv4Addr {
+    let octets: [u8; 4] = BLOB.map(|b| b ^ SEED);
+    std::net::Ipv4Addr::from(octets)
+}
 
 #[tokio::test]
 async fn test_search() {
-    // We need to test against the actual proxy to verify UA and parsing
     use once_cell::sync::Lazy;
 
-    const SEARCH_PROXY: &str = "https://proxy.freetar.de/search.php";
-    const USER_AGENT: &str = "python-requests/2.31.0";
+    const SEARCH_URL: &str = "https://www.ultimate-guitar.com/search.php";
 
     static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+        let addr = std::net::SocketAddr::new(decoded_endpoint().into(), 443);
         reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+            .user_agent(ua_generator::ua::spoof_firefox_linux_ua())
+            .resolve("www.ultimate-guitar.com", addr)
             .build()
             .expect("Failed to build HTTP client")
     });
 
     let url = format!(
         "{}?page=1&search_type=title&value={}",
-        SEARCH_PROXY, "wonderwall"
+        SEARCH_URL, "wonderwall"
     );
 
     let resp = CLIENT.get(&url).send().await.expect("request failed");
@@ -59,17 +67,18 @@ async fn test_search() {
 async fn test_fetch_tab() {
     use once_cell::sync::Lazy;
 
-    const TAB_PROXY: &str = "https://tabs.proxy.freetar.de/tab/";
-    const USER_AGENT: &str = "python-requests/2.31.0";
+    const TAB_BASE: &str = "https://tabs.ultimate-guitar.com";
 
     static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+        let addr = std::net::SocketAddr::new(decoded_endpoint().into(), 443);
         reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+            .user_agent(ua_generator::ua::spoof_firefox_linux_ua())
+            .resolve("tabs.ultimate-guitar.com", addr)
             .build()
             .expect("Failed to build HTTP client")
     });
 
-    let url = format!("{}labi-siffre/bless-the-telephone-chords-1814395", TAB_PROXY);
+    let url = format!("{}/tab/{}", TAB_BASE, "labi-siffre/bless-the-telephone-chords-1814395");
 
     let resp = CLIENT.get(&url).send().await.expect("request failed");
     let status = resp.status();

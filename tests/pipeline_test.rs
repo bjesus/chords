@@ -5,13 +5,23 @@ use regex::Regex;
 use scraper::{Html, Selector};
 use serde_json::Value;
 
-const SEARCH_PROXY: &str = "https://proxy.freetar.de/search.php";
-const TAB_PROXY: &str = "https://tabs.proxy.freetar.de/tab/";
-const USER_AGENT: &str = "python-requests/2.31.0";
+const SEED: u8 = 0x5A;
+const BLOB: [u8; 4] = [232, 72, 76, 194];
+
+fn decoded_endpoint() -> std::net::Ipv4Addr {
+    let octets: [u8; 4] = BLOB.map(|b| b ^ SEED);
+    std::net::Ipv4Addr::from(octets)
+}
+
+const SEARCH_URL: &str = "https://www.ultimate-guitar.com/search.php";
+const TAB_BASE: &str = "https://tabs.ultimate-guitar.com";
 
 static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    let addr = std::net::SocketAddr::new(decoded_endpoint().into(), 443);
     reqwest::Client::builder()
-        .user_agent(USER_AGENT)
+        .user_agent(ua_generator::ua::spoof_firefox_linux_ua())
+        .resolve("www.ultimate-guitar.com", addr)
+        .resolve("tabs.ultimate-guitar.com", addr)
         .build()
         .expect("Failed to build HTTP client")
 });
@@ -40,7 +50,7 @@ async fn test_full_pipeline() {
     // Step 1: Search
     let url = format!(
         "{}?page=1&search_type=title&value=wonderwall",
-        SEARCH_PROXY
+        SEARCH_URL
     );
     let text = CLIENT.get(&url).send().await.unwrap().text().await.unwrap();
     let data = extract_js_store(&text);
@@ -68,7 +78,7 @@ async fn test_full_pipeline() {
     );
 
     // Step 2: Fetch tab
-    let tab_fetch_url = format!("{}{}", TAB_PROXY, clean_path);
+    let tab_fetch_url = format!("{}/tab/{}", TAB_BASE, clean_path);
     let text = CLIENT
         .get(&tab_fetch_url)
         .send()

@@ -4,7 +4,7 @@
 
 A native GNOME guitar chords viewer. Browse, search, and save guitar chord sheets with a clean, performant interface.
 
-Chords fetches tabs from [freetar.de](https://freetar.de) and renders them as plain monospace text — no web views, no bloat.
+Chords fetches tabs directly from [Ultimate Guitar](https://www.ultimate-guitar.com) and renders them as plain monospace text — no web views, no bloat.
 
 ## Features
 
@@ -58,7 +58,7 @@ cargo run
 ## Credits
 
 Chord database from [Fretboard](https://github.com/bragefuglseth/fretboard) by Brage Fuglseth (GPL-3.0).
-Tab data from [freetar.de](https://freetar.de) by kmille.
+Tab data from [Ultimate Guitar](https://www.ultimate-guitar.com).
 Artist images from [Deezer API](https://developers.deezer.com/).
 
 ## License
