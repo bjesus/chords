@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-id">
+  <id>io.github.bjesus.Chords</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Chords</name>
+  <summary>A native GNOME guitar chords viewer</summary>
+  <description>
+    <p>
+      Chords is a native GNOME guitar chords viewer. Browse, search, and save guitar chord sheets with a clean, performant interface.
+    </p>
+    <p>
+      Chords fetches tabs directly from Ultimate Guitar and renders them as plain monospace text — no web views, no bloat.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Search — Find songs online via Ctrl+F</li>
+      <li>Library — Save chords for offline access, filter with Ctrl+K</li>
+      <li>Transpose — Shift chords up/down with correct voicings from a 12,000+ chord database</li>
+      <li>Auto-scroll — Hands-free scrolling with adjustable speed</li>
+      <li>Chord diagrams — Visual fingering charts for every chord in the song</li>
+      <li>Columns — Split long sheets into 1-4 columns</li>
+      <li>Capo indicator — Prominent display when a song requires a capo</li>
+      <li>Customizable — Pick any monospace font, adjust size, choose highlight colors</li>
+      <li>Responsive — Sidebar collapses on narrow windows</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.bjesus.Chords.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://github.com/user-attachments/assets/b6169067-9b24-419b-ab82-1e2a97309aae</image>
+      <caption>The main window displaying search and saved chord sheets</caption>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/bjesus/chords</url>
+  <url type="bugtracker">https://github.com/bjesus/chords/issues</url>
+  <developer_name>Yoav Moshe</developer_name>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.3.2" date="2026-03-18"/>
+  </releases>
+</component>

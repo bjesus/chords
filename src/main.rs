@@ -26,10 +26,14 @@ fn main() {
 
     // On Windows the schema dir is set by setup_windows_env(); on Linux set it
     // to the build-time source location so `cargo run` works without install.
+    // We only set it if the directory actually exists, ensuring that installed
+    // packages (like Flatpak) don't try to use a non-existent build-time directory.
     #[cfg(not(target_os = "windows"))]
     {
         let schema_dir = format!("{}/data", manifest_dir);
-        std::env::set_var("GSETTINGS_SCHEMA_DIR", &schema_dir);
+        if std::path::Path::new(&schema_dir).exists() {
+            std::env::set_var("GSETTINGS_SCHEMA_DIR", &schema_dir);
+        }
     }
 
     // Initialize the async runtime for reqwest

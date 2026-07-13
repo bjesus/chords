@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Chords
+Comment=Guitar chords viewer
+Exec=io.github.bjesus.Chords
+Icon=io.github.bjesus.Chords
+Terminal=false
+Type=Application
+Categories=Audio;Music;GTK;GNOME;
+Keywords=guitar;chord;tab;music;
+StartupNotify=true
