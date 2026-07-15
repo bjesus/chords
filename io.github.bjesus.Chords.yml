@@ -19,15 +19,16 @@ finish-args:
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   env:
-    CARGO_HOME: /run/build/chords/cargo-home
+    CARGO_HOME: /run/build/chords/cargo
 modules:
   - name: chords
     buildsystem: simple
     build-commands:
-      # Build the application
-      - cargo build --release --bin chords
+      # Build the application offline using frozen cargo config
+      - cargo --offline build --release --frozen --bin chords
       # Use the Makefile to install the binary and all assets
       - make install prefix=/app DESTDIR=
     sources:
       - type: dir
         path: .
+      - cargo-sources.json
