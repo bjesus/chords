@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<component type="desktop-id">
+<component type="desktop-application">
   <id>io.github.bjesus.Chords</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
@@ -34,7 +34,9 @@
   </screenshots>
   <url type="homepage">https://github.com/bjesus/chords</url>
   <url type="bugtracker">https://github.com/bjesus/chords/issues</url>
-  <developer_name>Yoav Moshe</developer_name>
+  <developer id="io.github.bjesus">
+    <name>Yoav Moshe</name>
+  </developer>
   <content_rating type="oars-1.1" />
   <releases>
     <release version="0.3.2" date="2026-03-18"/>
