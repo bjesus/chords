@@ -24,6 +24,9 @@ impl Cache {
             index: Mutex::new(HashMap::new()),
         };
 
+        // Run automated migration from SQLite if needed
+        cache.run_migration_if_needed()?;
+
         cache.rebuild_index()?;
         Ok(cache)
     }
@@ -67,6 +70,105 @@ impl Cache {
         Ok(())
     }
 
+    /// Run automated migration from the old SQLite database to the file-based library if `chords.db` exists.
+    fn run_migration_if_needed(&self) -> Result<(), CacheError> {
+        let old_db = if let Ok(test_path) = std::env::var("CHORDS_TEST_DB_PATH") {
+            PathBuf::from(test_path)
+        } else {
+            match dirs::data_dir() {
+                Some(data_dir) => data_dir.join("chords").join("chords.db"),
+                None => return Ok(()),
+            }
+        };
+
+        if !old_db.exists() {
+            return Ok(());
+        }
+
+        println!("Found old SQLite database at {}. Migrating...", old_db.display());
+
+        let conn = rusqlite::Connection::open(&old_db)
+            .map_err(|e| CacheError::Io(format!("Failed to open old database for migration: {}", e)))?;
+
+        // 1. Migrate saved tabs
+        let table_exists: bool = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='saved_tabs'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0) > 0;
+
+        if table_exists {
+            let mut stmt = conn
+                .prepare("SELECT metadata_json, raw_content, saved_at FROM saved_tabs")
+                .map_err(|e| CacheError::Io(format!("Failed to prepare migration query: {}", e)))?;
+
+            let rows = stmt
+                .query_map([], |row| {
+                    let metadata_json: String = row.get(0)?;
+                    let raw_content: String = row.get(1)?;
+                    let saved_at: i64 = row.get(2)?;
+                    Ok((metadata_json, raw_content, saved_at))
+                })
+                .map_err(|e| CacheError::Io(format!("Failed to query old tabs: {}", e)))?;
+
+            for row in rows {
+                if let Ok((metadata_json, raw_content, saved_at)) = row {
+                    if let Ok(mut tab) = serde_json::from_str::<TabData>(&metadata_json) {
+                        tab.raw_content = raw_content;
+                        tab.saved_at = Some(saved_at as u64);
+                        if let Err(e) = self.save_tab(&tab) {
+                            eprintln!("Failed to migrate tab '{}' - '{}': {}", tab.artist_name, tab.song_name, e);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Migrate artist images
+        let images_exists: bool = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='artist_images'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0) > 0;
+
+        if images_exists {
+            let mut stmt = conn
+                .prepare("SELECT artist_name, image_data FROM artist_images")
+                .map_err(|e| CacheError::Io(format!("Failed to prepare image migration query: {}", e)))?;
+
+            let rows = stmt
+                .query_map([], |row| {
+                    let artist_name: String = row.get(0)?;
+                    let image_data: Vec<u8> = row.get(1)?;
+                    Ok((artist_name, image_data))
+                })
+                .map_err(|e| CacheError::Io(format!("Failed to query old images: {}", e)))?;
+
+            for row in rows {
+                if let Ok((artist_name, image_data)) = row {
+                    self.save_artist_image(&artist_name, &image_data);
+                }
+            }
+        }
+
+        // Rename the old database file so migration doesn't run again
+        let backup_path = old_db.with_extension("db.bak");
+        if let Err(e) = std::fs::rename(&old_db, &backup_path) {
+            return Err(CacheError::Io(format!(
+                "Failed to rename migrated SQLite database to {}: {}",
+                backup_path.display(),
+                e
+            )));
+        }
+
+        println!("Successfully migrated database to file-based structure and backed up old database.");
+        Ok(())
+    }
+
     // =========================
     // Saved tabs
     // =========================
@@ -92,11 +194,13 @@ impl Cache {
 
         // 4. Write json file (excluding raw_content, done automatically via #[serde(skip)])
         let mut tab_to_save = tab.clone();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        tab_to_save.saved_at = Some(now);
+        if tab_to_save.saved_at.is_none() {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            tab_to_save.saved_at = Some(now);
+        }
 
         let metadata_json = serde_json::to_string_pretty(&tab_to_save)
             .map_err(|e| CacheError::Io(format!("Failed to serialize metadata: {}", e)))?;
@@ -357,6 +461,126 @@ mod tests {
         assert!(!artist_dir.exists());
 
         // Clean up the main temp directory
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_migration() {
+        // Create a temporary directory for the library and database
+        let temp_dir = std::env::temp_dir().join(format!("chords_mig_test_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let db_path = temp_dir.join("chords.db");
+
+        // 1. Create a mock SQLite database and tables
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE saved_tabs (
+                    tab_url TEXT PRIMARY KEY,
+                    artist_name TEXT NOT NULL,
+                    song_name TEXT NOT NULL,
+                    tab_type TEXT NOT NULL,
+                    rating REAL NOT NULL DEFAULT 0.0,
+                    raw_content TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL,
+                    saved_at INTEGER NOT NULL
+                );
+                CREATE TABLE artist_images (
+                    artist_name TEXT PRIMARY KEY,
+                    image_data BLOB NOT NULL,
+                    fetched_at INTEGER NOT NULL
+                );",
+            ).unwrap();
+
+            // Insert a saved tab
+            let mock_tab = TabData {
+                raw_content: "C F G\nMigrated song chords".to_string(),
+                artist_name: "The Migrated Artist".to_string(),
+                song_name: "Migrated Song".to_string(),
+                version: 2,
+                tab_type: TabType::Chords,
+                rating: 5.0,
+                difficulty: "Intermediate".to_string(),
+                capo: Some("3rd fret".to_string()),
+                tuning: None,
+                tab_url: "https://tabs.ultimate-guitar.com/tab/the-migrated-artist/migrated-song-chords-987".to_string(),
+                alternatives: vec![],
+                applicature: None,
+                saved_at: None,
+            };
+            let metadata_json = serde_json::to_string(&mock_tab).unwrap();
+            conn.execute(
+                "INSERT INTO saved_tabs (tab_url, artist_name, song_name, tab_type, rating, raw_content, metadata_json, saved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![
+                    mock_tab.tab_url,
+                    mock_tab.artist_name,
+                    mock_tab.song_name,
+                    mock_tab.tab_type.display_name(),
+                    mock_tab.rating,
+                    mock_tab.raw_content,
+                    metadata_json,
+                    1615000000i64, // saved_at
+                ],
+            ).unwrap();
+
+            // Insert an artist image
+            conn.execute(
+                "INSERT INTO artist_images (artist_name, image_data, fetched_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params!["The Migrated Artist", vec![10u8, 20u8, 30u8], 1615000000i64],
+            ).unwrap();
+        }
+
+        // Set the test environment variable override
+        std::env::set_var("CHORDS_TEST_DB_PATH", &db_path);
+
+        // 2. Initialize the file cache
+        let library_dir = temp_dir.join("library");
+        let cache = Cache {
+            library_dir: library_dir.clone(),
+            index: Mutex::new(HashMap::new()),
+        };
+
+        // Run the migration
+        cache.run_migration_if_needed().expect("Migration failed");
+
+        // 3. Clear environment variable override
+        std::env::remove_var("CHORDS_TEST_DB_PATH");
+
+        // 4. Assert that migration occurred successfully
+        // Old DB should be renamed to db.bak
+        assert!(!db_path.exists());
+        assert!(db_path.with_extension("db.bak").exists());
+
+        // File system structure should be created
+        let artist_dir = library_dir.join("The Migrated Artist");
+        assert!(artist_dir.exists());
+
+        let txt_file = artist_dir.join("Migrated Song - Chords (v2).txt");
+        let json_file = artist_dir.join("Migrated Song - Chords (v2).json");
+        assert!(txt_file.exists());
+        assert!(json_file.exists());
+
+        let txt_content = std::fs::read_to_string(&txt_file).unwrap();
+        assert_eq!(txt_content, "C F G\nMigrated song chords");
+
+        let json_content = std::fs::read_to_string(&json_file).unwrap();
+        assert!(!json_content.contains("raw_content")); // should not store content twice
+
+        let migrated_tab: TabData = serde_json::from_str(&json_content).unwrap();
+        assert_eq!(migrated_tab.artist_name, "The Migrated Artist");
+        assert_eq!(migrated_tab.song_name, "Migrated Song");
+        assert_eq!(migrated_tab.version, 2);
+        assert_eq!(migrated_tab.saved_at, Some(1615000000));
+
+        // Image should be migrated
+        let image_file = artist_dir.join("artist_image");
+        assert!(image_file.exists());
+        let image_data = std::fs::read(image_file).unwrap();
+        assert_eq!(image_data, vec![10, 20, 30]);
+
+        // Clean up
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
