@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use super::models::*;
 
@@ -104,7 +105,7 @@ impl Cache {
 
             if table_exists {
                 let mut stmt = conn
-                    .prepare("SELECT metadata_json, raw_content, saved_at FROM saved_tabs")
+                    .prepare("SELECT metadata_json, raw_content, saved_at, artist_name, song_name FROM saved_tabs")
                     .map_err(|e| CacheError::Io(format!("Failed to prepare migration query: {}", e)))?;
 
                 let rows = stmt
@@ -112,15 +113,19 @@ impl Cache {
                         let metadata_json: String = row.get(0)?;
                         let raw_content: String = row.get(1)?;
                         let saved_at: i64 = row.get(2)?;
-                        Ok((metadata_json, raw_content, saved_at))
+                        let artist_name: String = row.get(3)?;
+                        let song_name: String = row.get(4)?;
+                        Ok((metadata_json, raw_content, saved_at, artist_name, song_name))
                     })
                     .map_err(|e| CacheError::Io(format!("Failed to query old tabs: {}", e)))?;
 
                 for row in rows {
-                    if let Ok((metadata_json, raw_content, saved_at)) = row {
+                    if let Ok((metadata_json, raw_content, saved_at, artist_name, song_name)) = row {
                         if let Ok(mut tab) = serde_json::from_str::<TabData>(&metadata_json) {
                             tab.raw_content = raw_content;
                             tab.saved_at = Some(saved_at as u64);
+                            tab.artist_name = artist_name;
+                            tab.song_name = song_name;
                             if let Err(e) = self.save_tab(&tab) {
                                 eprintln!("Failed to migrate tab '{}' - '{}': {}", tab.artist_name, tab.song_name, e);
                             }
@@ -196,24 +201,27 @@ impl Cache {
             CacheError::Io(format!("Failed to write song text file: {}", e))
         })?;
 
-        // 4. Write json file (excluding raw_content, done automatically via #[serde(skip)])
-        let mut tab_to_save = tab.clone();
-        if tab_to_save.saved_at.is_none() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs();
-            tab_to_save.saved_at = Some(now);
-        }
-
-        let metadata_json = serde_json::to_string_pretty(&tab_to_save)
+        // 4. Write json file (excluding raw_content and other redundant fields, done automatically via #[serde(skip)])
+        let metadata_json = serde_json::to_string_pretty(&tab)
             .map_err(|e| CacheError::Io(format!("Failed to serialize metadata: {}", e)))?;
 
         std::fs::write(&json_path, metadata_json).map_err(|e| {
             CacheError::Io(format!("Failed to write metadata JSON file: {}", e))
         })?;
 
-        // 5. Update index
+        // 5. Explicitly apply the modified time to the file (either original saved_at or system current time)
+        let saved_at_epoch = tab.saved_at.unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+        });
+
+        let file_time = filetime::FileTime::from_unix_time(saved_at_epoch as i64, 0);
+        let _ = filetime::set_file_mtime(&json_path, file_time);
+        let _ = filetime::set_file_mtime(&txt_path, file_time);
+
+        // 6. Update index
         let mut index = self.index.lock().unwrap();
         index.insert(tab.tab_url.clone(), json_path);
 
@@ -276,6 +284,22 @@ impl Cache {
                 CacheError::Io(format!("Failed to deserialize metadata: {}", e))
             })?;
 
+            // Reconstruct artist_name from the parent directory name
+            if let Some(artist_dir) = json_path.parent() {
+                if let Some(artist_name) = artist_dir.file_name().and_then(|s| s.to_str()) {
+                    tab.artist_name = artist_name.to_string();
+                }
+            }
+
+            // Reconstruct song_name from the filename
+            if let Some(file_stem) = json_path.file_stem().and_then(|s| s.to_str()) {
+                if let Some(last_dash_idx) = file_stem.rfind(" - ") {
+                    tab.song_name = file_stem[..last_dash_idx].to_string();
+                } else {
+                    tab.song_name = file_stem.to_string();
+                }
+            }
+
             // Read the corresponding .txt file for raw_content
             let txt_path = json_path.with_extension("txt");
             if txt_path.exists() {
@@ -283,6 +307,15 @@ impl Cache {
                     CacheError::Io(format!("Failed to read song text file: {}", e))
                 })?;
                 tab.raw_content = raw_content;
+            }
+
+            // Reconstruct saved_at from file modification time
+            if let Ok(metadata) = std::fs::metadata(json_path) {
+                if let Ok(modified) = metadata.modified() {
+                    if let Ok(duration) = modified.duration_since(SystemTime::UNIX_EPOCH) {
+                        tab.saved_at = Some(duration.as_secs());
+                    }
+                }
             }
 
             Ok(Some(tab))
@@ -307,13 +340,36 @@ impl Cache {
 
             if let Ok(json_str) = std::fs::read_to_string(json_path) {
                 if let Ok(tab) = serde_json::from_str::<TabData>(&json_str) {
-                    let saved_at = tab.saved_at.unwrap_or(0);
+                    let mut artist_name = String::new();
+                    let mut song_name = String::new();
+
+                    if let Some(artist_dir) = json_path.parent() {
+                        if let Some(name) = artist_dir.file_name().and_then(|s| s.to_str()) {
+                            artist_name = name.to_string();
+                        }
+                    }
+
+                    if let Some(file_stem) = json_path.file_stem().and_then(|s| s.to_str()) {
+                        if let Some(last_dash_idx) = file_stem.rfind(" - ") {
+                            song_name = file_stem[..last_dash_idx].to_string();
+                        } else {
+                            song_name = file_stem.to_string();
+                        }
+                    }
+
+                    let saved_at = std::fs::metadata(json_path)
+                        .and_then(|metadata| metadata.modified())
+                        .ok()
+                        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+                        .map(|duration| duration.as_secs())
+                        .unwrap_or(0);
+
                     sorted_pairs.push((
                         saved_at,
                         SavedTabSummary {
                             tab_url: tab.tab_url,
-                            artist_name: tab.artist_name,
-                            song_name: tab.song_name,
+                            artist_name,
+                            song_name,
                         },
                     ));
                 }
@@ -425,7 +481,8 @@ mod tests {
         assert_eq!(loaded_tab.artist_name, "The Test Artist");
         assert_eq!(loaded_tab.song_name, "A Test Song");
         assert_eq!(loaded_tab.raw_content, "G  C  D\nHello world chords");
-        assert_eq!(loaded_tab.rating, 4.8);
+        // rating is not serialized now so it should default to 0.0
+        assert_eq!(loaded_tab.rating, 0.0);
         assert!(loaded_tab.saved_at.is_some());
 
         // Verify that files exist on disk
@@ -443,6 +500,8 @@ mod tests {
         // Verify the JSON file does NOT contain the "raw_content" field
         let json_content = std::fs::read_to_string(&json_file).unwrap();
         assert!(!json_content.contains("raw_content"));
+        assert!(!json_content.contains("artist_name"));
+        assert!(!json_content.contains("song_name"));
 
         // List saved tabs
         let summaries = cache.list_saved_tabs().expect("Failed to list saved tabs");
@@ -571,8 +630,14 @@ mod tests {
 
         let json_content = std::fs::read_to_string(&json_file).unwrap();
         assert!(!json_content.contains("raw_content")); // should not store content twice
+        assert!(!json_content.contains("artist_name")); // should not store artist name
+        assert!(!json_content.contains("song_name")); // should not store song name
 
-        let migrated_tab: TabData = serde_json::from_str(&json_content).unwrap();
+        // Load the migrated tab using get_saved_tab to test the reconstruction and modification time
+        let migrated_tab = cache.get_saved_tab("https://tabs.ultimate-guitar.com/tab/the-migrated-artist/migrated-song-chords-987")
+            .expect("Failed to load migrated tab")
+            .expect("Migrated tab not found");
+
         assert_eq!(migrated_tab.artist_name, "The Migrated Artist");
         assert_eq!(migrated_tab.song_name, "Migrated Song");
         assert_eq!(migrated_tab.version, 2);

@@ -70,18 +70,23 @@ pub struct ChordFingering {
 pub struct TabData {
     #[serde(skip)]
     pub raw_content: String,
+    #[serde(skip)]
     pub artist_name: String,
+    #[serde(skip)]
     pub song_name: String,
     pub version: u32,
     pub tab_type: TabType,
+    #[serde(skip)]
     pub rating: f64,
     pub difficulty: String,
     pub capo: Option<String>,
     pub tuning: Option<TuningInfo>,
     pub tab_url: String,
+    #[serde(skip)]
     pub alternatives: Vec<SearchResult>,
+    #[serde(skip)]
     pub applicature: Option<HashMap<String, Vec<ChordFingering>>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub saved_at: Option<u64>,
 }
 
