@@ -239,6 +239,7 @@ fn parse_tab_data(data: &Value) -> Result<TabData, ApiError> {
         tab_url,
         alternatives,
         applicature,
+        saved_at: None,
     })
 }
 

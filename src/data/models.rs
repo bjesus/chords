@@ -68,6 +68,7 @@ pub struct ChordFingering {
 /// Complete data for a single tab/chord page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TabData {
+    #[serde(skip)]
     pub raw_content: String,
     pub artist_name: String,
     pub song_name: String,
@@ -80,6 +81,8 @@ pub struct TabData {
     pub tab_url: String,
     pub alternatives: Vec<SearchResult>,
     pub applicature: Option<HashMap<String, Vec<ChordFingering>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_at: Option<u64>,
 }
 
 /// Search response.

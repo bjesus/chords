@@ -726,7 +726,7 @@ impl Window {
     }
 
     fn show_about_dialog(parent: &adw::ApplicationWindow, _cache: &Arc<Cache>) {
-        let db_path = Cache::db_path()
+        let library_path = Cache::library_path()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|_| "unknown".to_string());
 
@@ -739,7 +739,7 @@ impl Window {
         about.set_website("https://github.com/bjesus/chords");
         about.set_developers(&["Chords Contributors"]);
         about.set_copyright("\u{00a9} 2026 Chords Contributors");
-        about.set_debug_info(&format!("Database: {}", db_path));
+        about.set_debug_info(&format!("Library: {}", library_path));
         about.set_debug_info_filename("chords-debug-info.txt");
         about.present(Some(parent));
     }
