@@ -87,70 +87,74 @@ impl Cache {
 
         println!("Found old SQLite database at {}. Migrating...", old_db.display());
 
-        let conn = rusqlite::Connection::open(&old_db)
-            .map_err(|e| CacheError::Io(format!("Failed to open old database for migration: {}", e)))?;
+        // Scope the SQLite connection and statements so they are closed and dropped on Windows
+        // before attempting to rename/backup the database file below.
+        {
+            let conn = rusqlite::Connection::open(&old_db)
+                .map_err(|e| CacheError::Io(format!("Failed to open old database for migration: {}", e)))?;
 
-        // 1. Migrate saved tabs
-        let table_exists: bool = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='saved_tabs'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0) > 0;
+            // 1. Migrate saved tabs
+            let table_exists: bool = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='saved_tabs'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0) > 0;
 
-        if table_exists {
-            let mut stmt = conn
-                .prepare("SELECT metadata_json, raw_content, saved_at FROM saved_tabs")
-                .map_err(|e| CacheError::Io(format!("Failed to prepare migration query: {}", e)))?;
+            if table_exists {
+                let mut stmt = conn
+                    .prepare("SELECT metadata_json, raw_content, saved_at FROM saved_tabs")
+                    .map_err(|e| CacheError::Io(format!("Failed to prepare migration query: {}", e)))?;
 
-            let rows = stmt
-                .query_map([], |row| {
-                    let metadata_json: String = row.get(0)?;
-                    let raw_content: String = row.get(1)?;
-                    let saved_at: i64 = row.get(2)?;
-                    Ok((metadata_json, raw_content, saved_at))
-                })
-                .map_err(|e| CacheError::Io(format!("Failed to query old tabs: {}", e)))?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        let metadata_json: String = row.get(0)?;
+                        let raw_content: String = row.get(1)?;
+                        let saved_at: i64 = row.get(2)?;
+                        Ok((metadata_json, raw_content, saved_at))
+                    })
+                    .map_err(|e| CacheError::Io(format!("Failed to query old tabs: {}", e)))?;
 
-            for row in rows {
-                if let Ok((metadata_json, raw_content, saved_at)) = row {
-                    if let Ok(mut tab) = serde_json::from_str::<TabData>(&metadata_json) {
-                        tab.raw_content = raw_content;
-                        tab.saved_at = Some(saved_at as u64);
-                        if let Err(e) = self.save_tab(&tab) {
-                            eprintln!("Failed to migrate tab '{}' - '{}': {}", tab.artist_name, tab.song_name, e);
+                for row in rows {
+                    if let Ok((metadata_json, raw_content, saved_at)) = row {
+                        if let Ok(mut tab) = serde_json::from_str::<TabData>(&metadata_json) {
+                            tab.raw_content = raw_content;
+                            tab.saved_at = Some(saved_at as u64);
+                            if let Err(e) = self.save_tab(&tab) {
+                                eprintln!("Failed to migrate tab '{}' - '{}': {}", tab.artist_name, tab.song_name, e);
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // 2. Migrate artist images
-        let images_exists: bool = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='artist_images'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0) > 0;
+            // 2. Migrate artist images
+            let images_exists: bool = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='artist_images'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0) > 0;
 
-        if images_exists {
-            let mut stmt = conn
-                .prepare("SELECT artist_name, image_data FROM artist_images")
-                .map_err(|e| CacheError::Io(format!("Failed to prepare image migration query: {}", e)))?;
+            if images_exists {
+                let mut stmt = conn
+                    .prepare("SELECT artist_name, image_data FROM artist_images")
+                    .map_err(|e| CacheError::Io(format!("Failed to prepare image migration query: {}", e)))?;
 
-            let rows = stmt
-                .query_map([], |row| {
-                    let artist_name: String = row.get(0)?;
-                    let image_data: Vec<u8> = row.get(1)?;
-                    Ok((artist_name, image_data))
-                })
-                .map_err(|e| CacheError::Io(format!("Failed to query old images: {}", e)))?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        let artist_name: String = row.get(0)?;
+                        let image_data: Vec<u8> = row.get(1)?;
+                        Ok((artist_name, image_data))
+                    })
+                    .map_err(|e| CacheError::Io(format!("Failed to query old images: {}", e)))?;
 
-            for row in rows {
-                if let Ok((artist_name, image_data)) = row {
-                    self.save_artist_image(&artist_name, &image_data);
+                for row in rows {
+                    if let Ok((artist_name, image_data)) = row {
+                        self.save_artist_image(&artist_name, &image_data);
+                    }
                 }
             }
         }
