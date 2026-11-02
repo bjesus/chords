@@ -280,7 +280,9 @@ impl Window {
 
         // Font
         self.tab_view.set_font_family(&s.font_family());
-        self.tab_view.set_font_size(s.font_size());
+        let font_size = s.font_size();
+        self.tab_view.set_font_size(font_size);
+        self.controls.update_zoom_label(font_size);
 
         // Colors
         self.tab_view.set_chord_color(&s.chord_color());
@@ -455,9 +457,11 @@ impl Window {
         {
             let tv = self.tab_view.clone();
             let s = self.settings.clone();
+            let c = self.controls.clone();
             self.preferences.connect_font_size_changed(move |size| {
                 tv.set_font_size(size);
                 s.set_font_size(size);
+                c.update_zoom_label(tv.get_font_size());
             });
         }
         {
@@ -516,28 +520,44 @@ impl Window {
         }
         self.window.add_action(&quit_action);
 
-        // Zoom in / out (Ctrl++/-)
+        // Zoom in / out / reset (Ctrl++/- / Ctrl+0)
         {
             let tv = self.tab_view.clone();
             let s = self.settings.clone();
+            let c = self.controls.clone();
             let zoom_in = gio::SimpleAction::new("zoom-in", None);
             zoom_in.connect_activate(move |_, _| {
-                let new_size = tv.get_font_size() + 1;
+                let new_size = (tv.get_font_size() + 1).clamp(8, 32);
                 tv.set_font_size(new_size);
-                s.set_font_size(new_size.clamp(8, 32));
+                s.set_font_size(new_size);
+                c.update_zoom_label(new_size);
             });
             self.window.add_action(&zoom_in);
         }
         {
             let tv = self.tab_view.clone();
             let s = self.settings.clone();
+            let c = self.controls.clone();
             let zoom_out = gio::SimpleAction::new("zoom-out", None);
             zoom_out.connect_activate(move |_, _| {
-                let new_size = tv.get_font_size() - 1;
+                let new_size = (tv.get_font_size() - 1).clamp(8, 32);
                 tv.set_font_size(new_size);
-                s.set_font_size(new_size.clamp(8, 32));
+                s.set_font_size(new_size);
+                c.update_zoom_label(new_size);
             });
             self.window.add_action(&zoom_out);
+        }
+        {
+            let tv = self.tab_view.clone();
+            let s = self.settings.clone();
+            let c = self.controls.clone();
+            let zoom_reset = gio::SimpleAction::new("zoom-reset", None);
+            zoom_reset.connect_activate(move |_, _| {
+                tv.set_font_size(14);
+                s.set_font_size(14);
+                c.update_zoom_label(14);
+            });
+            self.window.add_action(&zoom_reset);
         }
 
         // Filter library (Ctrl+K)
@@ -673,6 +693,7 @@ impl Window {
             ("<Ctrl>plus", "win.zoom-in"),
             ("<Ctrl>equal", "win.zoom-in"),
             ("<Ctrl>minus", "win.zoom-out"),
+            ("<Ctrl>0", "win.zoom-reset"),
         ];
 
         for (trigger, action) in shortcuts {
@@ -732,7 +753,7 @@ impl Window {
 
         let about = adw::AboutDialog::new();
         about.set_application_name("Chords");
-        about.set_version("0.3.1");
+        about.set_version("0.4.0");
         about.set_comments("A guitar chords viewer for GNOME");
         about.set_license_type(gtk::License::Gpl30);
         about.set_application_icon("io.github.bjesus.Chords");

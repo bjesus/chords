@@ -1,7 +1,6 @@
 use once_cell::sync::Lazy;
 use scraper::{Html, Selector};
 use serde_json::Value;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::models::*;
@@ -155,11 +154,6 @@ fn parse_tab_data(data: &Value) -> Result<TabData, ApiError> {
     let version = tab["version"].as_u64().unwrap_or(1) as u32;
     let tab_type_str = tab["type"].as_str().unwrap_or("Chords");
     let tab_type = TabType::from_str(tab_type_str);
-    let rating = round_rating(tab["rating"].as_f64().unwrap_or(0.0));
-    let difficulty = tab_view["ug_difficulty"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
 
     // Capo
     let capo = if let Some(meta) = tab_view["meta"].as_object() {
@@ -196,95 +190,16 @@ fn parse_tab_data(data: &Value) -> Result<TabData, ApiError> {
     let tab_url_full = tab["tab_url"].as_str().unwrap_or("");
     let tab_url = extract_path(tab_url_full);
 
-    // Alternatives
-    let mut alternatives = Vec::new();
-    if let Some(versions) = tab_view["versions"].as_array() {
-        for alt in versions {
-            let alt_type = alt["type"].as_str().unwrap_or("");
-            if alt_type == "Official" {
-                continue;
-            }
-            let alt_url = extract_path(alt["tab_url"].as_str().unwrap_or(""));
-            alternatives.push(SearchResult {
-                artist_name: alt["artist_name"]
-                    .as_str()
-                    .unwrap_or(&artist_name)
-                    .to_string(),
-                song_name: alt["song_name"]
-                    .as_str()
-                    .unwrap_or(&song_name)
-                    .to_string(),
-                tab_url: alt_url,
-                tab_type: TabType::from_str(alt_type),
-                version: alt["version"].as_u64().unwrap_or(1) as u32,
-                rating: round_rating(alt["rating"].as_f64().unwrap_or(0.0)),
-                votes: alt["votes"].as_u64().unwrap_or(0) as u32,
-            });
-        }
-    }
-
-    // Applicature (chord fingering data)
-    let applicature = parse_applicature(&tab_view["applicature"]);
-
     Ok(TabData {
         raw_content,
         artist_name,
         song_name,
         version,
         tab_type,
-        rating,
-        difficulty,
         capo,
         tuning,
         tab_url,
-        alternatives,
-        applicature,
-        saved_at: None,
     })
-}
-
-fn parse_applicature(value: &Value) -> Option<HashMap<String, Vec<ChordFingering>>> {
-    let obj = value.as_object()?;
-    let mut map = HashMap::new();
-
-    for (chord_name, variants) in obj {
-        let variants_arr = variants.as_array()?;
-        let mut fingerings = Vec::new();
-
-        for variant in variants_arr {
-            let frets: Vec<i32> = variant["frets"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .map(|v| v.as_i64().unwrap_or(-1) as i32)
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            let fingers: Vec<i32> = variant["fingers"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .map(|v| v.as_i64().unwrap_or(0) as i32)
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            if !frets.is_empty() {
-                fingerings.push(ChordFingering { frets, fingers });
-            }
-        }
-
-        if !fingerings.is_empty() {
-            map.insert(chord_name.clone(), fingerings);
-        }
-    }
-
-    if map.is_empty() {
-        None
-    } else {
-        Some(map)
-    }
 }
 
 /// Extract just the path from a full URL.
@@ -319,6 +234,7 @@ pub async fn fetch_artist_image(artist_name: &str) -> Result<Vec<u8>, ApiError> 
         .as_array()
         .and_then(|arr: &Vec<Value>| arr.first())
         .and_then(|artist: &Value| artist["picture_small"].as_str())
+        .filter(|url| !url.is_empty() && !url.contains("/images/artist//"))
         .ok_or_else(|| ApiError::Parse("No artist image found on Deezer".into()))?
         .to_string();
 

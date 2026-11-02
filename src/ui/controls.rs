@@ -4,6 +4,8 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::{self as gtk};
 
+const DEFAULT_FONT_SIZE: i32 = 14;
+
 /// Header bar controls — transpose popover, auto-scroll toggle, save button,
 /// and a standard gio::Menu-driven hamburger menu.
 #[derive(Clone)]
@@ -16,8 +18,9 @@ pub struct Controls {
     pub scroll_button: gtk::ToggleButton,
     pub scroll_overlay: gtk::Revealer,
 
-    // Hamburger menu (gio::Menu driven)
+    // Hamburger menu (PopoverMenu with zoom controls)
     pub menu_button: gtk::MenuButton,
+    zoom_label: gtk::Label,
 
     // Save (toggle button — active = saved)
     pub save_button: gtk::ToggleButton,
@@ -120,17 +123,54 @@ impl Controls {
         }
 
         // ============================
-        // Hamburger menu — standard gio::Menu
+        // Hamburger menu — PopoverMenu with custom Zoom widget
         // ============================
+        let zoom_out_btn = gtk::Button::from_icon_name("zoom-out-symbolic");
+        zoom_out_btn.add_css_class("flat");
+        zoom_out_btn.add_css_class("circular");
+        zoom_out_btn.set_tooltip_text(Some("Zoom Out"));
+        zoom_out_btn.set_action_name(Some("win.zoom-out"));
+
+        let zoom_label = gtk::Label::new(Some("100%"));
+        zoom_label.add_css_class("numeric");
+        let zoom_reset_btn = gtk::Button::new();
+        zoom_reset_btn.set_child(Some(&zoom_label));
+        zoom_reset_btn.add_css_class("flat");
+        zoom_reset_btn.set_hexpand(true);
+        zoom_reset_btn.set_tooltip_text(Some("Reset Zoom"));
+        zoom_reset_btn.set_action_name(Some("win.zoom-reset"));
+
+        let zoom_in_btn = gtk::Button::from_icon_name("zoom-in-symbolic");
+        zoom_in_btn.add_css_class("flat");
+        zoom_in_btn.add_css_class("circular");
+        zoom_in_btn.set_tooltip_text(Some("Zoom In"));
+        zoom_in_btn.set_action_name(Some("win.zoom-in"));
+
+        let zoom_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        zoom_box.set_margin_top(2);
+        zoom_box.set_margin_bottom(2);
+        zoom_box.set_margin_start(8);
+        zoom_box.set_margin_end(8);
+        zoom_box.append(&zoom_out_btn);
+        zoom_box.append(&zoom_reset_btn);
+        zoom_box.append(&zoom_in_btn);
+
         let menu = gtk::gio::Menu::new();
 
-        // Section 1: View toggles + Print
+        // Section 1: Zoom controls
+        let zoom_section = gtk::gio::Menu::new();
+        let zoom_item = gtk::gio::MenuItem::new(None, None);
+        zoom_item.set_attribute_value("custom", Some(&"zoom".to_variant()));
+        zoom_section.append_item(&zoom_item);
+        menu.append_section(None, &zoom_section);
+
+        // Section 2: View toggles + Print
         let view_section = gtk::gio::Menu::new();
         view_section.append(Some("Show Chord Diagrams"), Some("win.show-chord-diagrams"));
         view_section.append(Some("Print\u{2026}"), Some("win.print"));
         menu.append_section(None, &view_section);
 
-        // Section 2: Columns (radio)
+        // Section 3: Columns (radio)
         let columns_section = gtk::gio::Menu::new();
         columns_section.append(Some("1 Column"), Some("win.columns::1"));
         columns_section.append(Some("2 Columns"), Some("win.columns::2"));
@@ -138,16 +178,19 @@ impl Controls {
         columns_section.append(Some("4 Columns"), Some("win.columns::4"));
         menu.append_section(Some("Columns"), &columns_section);
 
-        // Section 3: Standard items
+        // Section 4: Standard items
         let standard_section = gtk::gio::Menu::new();
         standard_section.append(Some("Preferences"), Some("win.preferences"));
         standard_section.append(Some("Keyboard Shortcuts"), Some("win.show-shortcuts"));
         standard_section.append(Some("About Chords"), Some("win.about"));
         menu.append_section(None, &standard_section);
 
+        let popover_menu = gtk::PopoverMenu::from_model(Some(&menu));
+        popover_menu.add_child(&zoom_box, "zoom");
+
         let menu_button = gtk::MenuButton::new();
         menu_button.set_icon_name("open-menu-symbolic");
-        menu_button.set_menu_model(Some(&menu));
+        menu_button.set_popover(Some(&popover_menu));
         menu_button.set_tooltip_text(Some("Main Menu"));
         menu_button.add_css_class("flat");
         menu_button.set_primary(true);
@@ -169,6 +212,7 @@ impl Controls {
             scroll_button: scroll_button.clone(),
             scroll_overlay,
             menu_button,
+            zoom_label,
             save_button,
             transpose_up_cbs: Rc::new(RefCell::new(Vec::new())),
             transpose_down_cbs: Rc::new(RefCell::new(Vec::new())),
@@ -237,6 +281,11 @@ impl Controls {
     }
     pub fn connect_scroll_speed_changed<F: Fn(f64) + 'static>(&self, f: F) {
         self.scroll_speed_cbs.borrow_mut().push(Box::new(f));
+    }
+
+    pub fn update_zoom_label(&self, font_size: i32) {
+        let pct = ((font_size as f64 / DEFAULT_FONT_SIZE as f64) * 100.0).round() as i32;
+        self.zoom_label.set_text(&format!("{}%", pct));
     }
 
     pub fn update_transpose_label(&self, steps: i32) {

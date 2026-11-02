@@ -242,11 +242,24 @@ impl Sidebar {
                         .push(tab);
                 }
 
-                for songs in by_artist.values_mut() {
-                    songs.sort_by(|a, b| a.song_name.cmp(&b.song_name));
+                let mut artist_groups: Vec<(String, Vec<&SavedTabSummary>)> =
+                    by_artist.into_iter().collect();
+                artist_groups.sort_by(|(a, _), (b, _)| {
+                    a.to_lowercase()
+                        .cmp(&b.to_lowercase())
+                        .then_with(|| a.cmp(b))
+                });
+
+                for (_, songs) in &mut artist_groups {
+                    songs.sort_by(|a, b| {
+                        a.song_name
+                            .to_lowercase()
+                            .cmp(&b.song_name.to_lowercase())
+                            .then_with(|| a.song_name.cmp(&b.song_name))
+                    });
                 }
 
-                for (artist, songs) in &by_artist {
+                for (artist, songs) in &artist_groups {
                     let header_row = Self::create_artist_header(artist, cache);
                     self.list_box.append(&header_row);
 

@@ -54,12 +54,23 @@ impl Cache {
                     if path.is_dir() {
                         dirs_to_visit.push(path);
                     } else if path.is_file() && path.extension().map_or(false, |ext| ext == "json") {
-                        // Read this JSON file and extract the tab_url.
+                        // Read this JSON file, clean up legacy fields/markup if needed, and index tab_url.
                         if let Ok(file_content) = std::fs::read_to_string(&path) {
-                            if let Ok(metadata) = serde_json::from_str::<serde_json::Value>(&file_content) {
-                                if let Some(tab_url) = metadata["tab_url"].as_str() {
-                                    index.insert(tab_url.to_string(), path);
+                            if let Ok(tab) = serde_json::from_str::<TabData>(&file_content) {
+                                if let Ok(clean_json) = serde_json::to_string_pretty(&tab) {
+                                    if clean_json != file_content {
+                                        let _ = std::fs::write(&path, clean_json);
+                                    }
                                 }
+                                let txt_path = path.with_extension("txt");
+                                if let Ok(txt_content) = std::fs::read_to_string(&txt_path) {
+                                    let clean_txt =
+                                        crate::music::parser::clean_tab_content(&txt_content);
+                                    if clean_txt != txt_content {
+                                        let _ = std::fs::write(&txt_path, clean_txt);
+                                    }
+                                }
+                                index.insert(tab.tab_url, path);
                             }
                         }
                     }
@@ -104,23 +115,21 @@ impl Cache {
 
             if table_exists {
                 let mut stmt = conn
-                    .prepare("SELECT metadata_json, raw_content, saved_at FROM saved_tabs")
+                    .prepare("SELECT metadata_json, raw_content FROM saved_tabs")
                     .map_err(|e| CacheError::Io(format!("Failed to prepare migration query: {}", e)))?;
 
                 let rows = stmt
                     .query_map([], |row| {
                         let metadata_json: String = row.get(0)?;
                         let raw_content: String = row.get(1)?;
-                        let saved_at: i64 = row.get(2)?;
-                        Ok((metadata_json, raw_content, saved_at))
+                        Ok((metadata_json, raw_content))
                     })
                     .map_err(|e| CacheError::Io(format!("Failed to query old tabs: {}", e)))?;
 
                 for row in rows {
-                    if let Ok((metadata_json, raw_content, saved_at)) = row {
+                    if let Ok((metadata_json, raw_content)) = row {
                         if let Ok(mut tab) = serde_json::from_str::<TabData>(&metadata_json) {
                             tab.raw_content = raw_content;
-                            tab.saved_at = Some(saved_at as u64);
                             if let Err(e) = self.save_tab(&tab) {
                                 eprintln!("Failed to migrate tab '{}' - '{}': {}", tab.artist_name, tab.song_name, e);
                             }
@@ -191,22 +200,14 @@ impl Cache {
         let txt_path = artist_dir.join(format!("{}.txt", base_filename));
         let json_path = artist_dir.join(format!("{}.json", base_filename));
 
-        // 3. Write txt file
-        std::fs::write(&txt_path, &tab.raw_content).map_err(|e| {
+        // 3. Write clean, printable txt file
+        let clean_content = crate::music::parser::clean_tab_content(&tab.raw_content);
+        std::fs::write(&txt_path, &clean_content).map_err(|e| {
             CacheError::Io(format!("Failed to write song text file: {}", e))
         })?;
 
-        // 4. Write json file (excluding raw_content, done automatically via #[serde(skip)])
-        let mut tab_to_save = tab.clone();
-        if tab_to_save.saved_at.is_none() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs();
-            tab_to_save.saved_at = Some(now);
-        }
-
-        let metadata_json = serde_json::to_string_pretty(&tab_to_save)
+        // 4. Write minimal json metadata file (excluding raw_content via #[serde(skip)])
+        let metadata_json = serde_json::to_string_pretty(tab)
             .map_err(|e| CacheError::Io(format!("Failed to serialize metadata: {}", e)))?;
 
         std::fs::write(&json_path, metadata_json).map_err(|e| {
@@ -298,7 +299,7 @@ impl Cache {
 
     pub fn list_saved_tabs(&self) -> Result<Vec<SavedTabSummary>, CacheError> {
         let index = self.index.lock().unwrap();
-        let mut sorted_pairs: Vec<(u64, SavedTabSummary)> = Vec::new();
+        let mut results: Vec<SavedTabSummary> = Vec::new();
 
         for json_path in index.values() {
             if !json_path.exists() {
@@ -307,23 +308,29 @@ impl Cache {
 
             if let Ok(json_str) = std::fs::read_to_string(json_path) {
                 if let Ok(tab) = serde_json::from_str::<TabData>(&json_str) {
-                    let saved_at = tab.saved_at.unwrap_or(0);
-                    sorted_pairs.push((
-                        saved_at,
-                        SavedTabSummary {
-                            tab_url: tab.tab_url,
-                            artist_name: tab.artist_name,
-                            song_name: tab.song_name,
-                        },
-                    ));
+                    results.push(SavedTabSummary {
+                        tab_url: tab.tab_url,
+                        artist_name: tab.artist_name,
+                        song_name: tab.song_name,
+                    });
                 }
             }
         }
 
-        // Sort by saved_at DESC (most recently saved first)
-        sorted_pairs.sort_by(|a, b| b.0.cmp(&a.0));
+        // Sort A-Z case-insensitively by artist, then song
+        results.sort_by(|a, b| {
+            a.artist_name
+                .to_lowercase()
+                .cmp(&b.artist_name.to_lowercase())
+                .then_with(|| a.artist_name.cmp(&b.artist_name))
+                .then_with(|| {
+                    a.song_name
+                        .to_lowercase()
+                        .cmp(&b.song_name.to_lowercase())
+                })
+                .then_with(|| a.song_name.cmp(&b.song_name))
+        });
 
-        let results: Vec<SavedTabSummary> = sorted_pairs.into_iter().map(|(_, summary)| summary).collect();
         Ok(results)
     }
 
@@ -392,21 +399,16 @@ mod tests {
             index: Mutex::new(HashMap::new()),
         };
 
-        // Create a mock TabData
+        // Create a mock TabData with UG markup
         let tab = TabData {
-            raw_content: "G  C  D\nHello world chords".to_string(),
+            raw_content: "[tab][ch]G[/ch]  [ch]C[/ch]  [ch]D[/ch]\r\nHello world chords[/tab]".to_string(),
             artist_name: "The Test Artist".to_string(),
             song_name: "A Test Song".to_string(),
             version: 1,
             tab_type: TabType::Chords,
-            rating: 4.8,
-            difficulty: "Novice".to_string(),
             capo: None,
             tuning: None,
             tab_url: "https://tabs.ultimate-guitar.com/tab/the-test-artist/a-test-song-chords-12345".to_string(),
-            alternatives: vec![],
-            applicature: None,
-            saved_at: None,
         };
 
         // Initially not saved
@@ -425,8 +427,6 @@ mod tests {
         assert_eq!(loaded_tab.artist_name, "The Test Artist");
         assert_eq!(loaded_tab.song_name, "A Test Song");
         assert_eq!(loaded_tab.raw_content, "G  C  D\nHello world chords");
-        assert_eq!(loaded_tab.rating, 4.8);
-        assert!(loaded_tab.saved_at.is_some());
 
         // Verify that files exist on disk
         let artist_dir = temp_dir.join("The Test Artist");
@@ -436,20 +436,41 @@ mod tests {
         assert!(txt_file.exists());
         assert!(json_file.exists());
 
-        // Verify the content of the text file does not have double JSON serialization
+        // Verify the text file is clean and printable (no [tab] or [ch] tags)
         let txt_content = std::fs::read_to_string(&txt_file).unwrap();
         assert_eq!(txt_content, "G  C  D\nHello world chords");
 
-        // Verify the JSON file does NOT contain the "raw_content" field
+        // Verify the JSON file contains only minimal metadata
         let json_content = std::fs::read_to_string(&json_file).unwrap();
         assert!(!json_content.contains("raw_content"));
+        assert!(!json_content.contains("applicature"));
+        assert!(!json_content.contains("alternatives"));
+        assert!(!json_content.contains("rating"));
+        assert!(!json_content.contains("difficulty"));
+        assert!(!json_content.contains("saved_at"));
 
-        // List saved tabs
+        // Save a second tab with lowercase artist name to verify case-insensitive A-Z sorting
+        let tab2 = TabData {
+            raw_content: "C  G\nSecond song".to_string(),
+            artist_name: "boygenius".to_string(),
+            song_name: "Cool About It".to_string(),
+            version: 1,
+            tab_type: TabType::Chords,
+            capo: Some("2".to_string()),
+            tuning: None,
+            tab_url: "/tab/boygenius/cool-about-it-chords-4675835".to_string(),
+        };
+        cache.save_tab(&tab2).expect("Failed to save second tab");
+
+        // List saved tabs — "boygenius" should sort before "The Test Artist"
         let summaries = cache.list_saved_tabs().expect("Failed to list saved tabs");
-        assert_eq!(summaries.len(), 1);
-        assert_eq!(summaries[0].artist_name, "The Test Artist");
-        assert_eq!(summaries[0].song_name, "A Test Song");
-        assert_eq!(summaries[0].tab_url, tab.tab_url);
+        assert_eq!(summaries.len(), 2);
+        assert_eq!(summaries[0].artist_name, "boygenius");
+        assert_eq!(summaries[1].artist_name, "The Test Artist");
+        assert_eq!(summaries[1].song_name, "A Test Song");
+        assert_eq!(summaries[1].tab_url, tab.tab_url);
+
+        cache.remove_tab(&tab2.tab_url).expect("Failed to remove second tab");
 
         // Save artist image
         let mock_image = vec![1, 2, 3, 4, 5];
@@ -497,35 +518,35 @@ mod tests {
                 );",
             ).unwrap();
 
-            // Insert a saved tab
-            let mock_tab = TabData {
-                raw_content: "C F G\nMigrated song chords".to_string(),
-                artist_name: "The Migrated Artist".to_string(),
-                song_name: "Migrated Song".to_string(),
-                version: 2,
-                tab_type: TabType::Chords,
-                rating: 5.0,
-                difficulty: "Intermediate".to_string(),
-                capo: Some("3rd fret".to_string()),
-                tuning: None,
-                tab_url: "https://tabs.ultimate-guitar.com/tab/the-migrated-artist/migrated-song-chords-987".to_string(),
-                alternatives: vec![],
-                applicature: None,
-                saved_at: None,
-            };
-            let metadata_json = serde_json::to_string(&mock_tab).unwrap();
+            // Insert a saved tab with legacy fields in metadata_json and UG markup in raw_content
+            let legacy_metadata_json = serde_json::json!({
+                "raw_content": "[tab][ch]C[/ch] [ch]F[/ch] [ch]G[/ch]\r\nMigrated song chords[/tab]",
+                "artist_name": "The Migrated Artist",
+                "song_name": "Migrated Song",
+                "version": 2,
+                "tab_type": "Chords",
+                "rating": 5.0,
+                "difficulty": "Intermediate",
+                "capo": "3rd fret",
+                "tuning": null,
+                "tab_url": "https://tabs.ultimate-guitar.com/tab/the-migrated-artist/migrated-song-chords-987",
+                "alternatives": [],
+                "applicature": {
+                    "C": [{"frets": [0, 1, 0, 2, 3, -1], "fingers": [0, 1, 0, 2, 3, 0]}]
+                }
+            }).to_string();
             conn.execute(
                 "INSERT INTO saved_tabs (tab_url, artist_name, song_name, tab_type, rating, raw_content, metadata_json, saved_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 rusqlite::params![
-                    mock_tab.tab_url,
-                    mock_tab.artist_name,
-                    mock_tab.song_name,
-                    mock_tab.tab_type.display_name(),
-                    mock_tab.rating,
-                    mock_tab.raw_content,
-                    metadata_json,
-                    1615000000i64, // saved_at
+                    "https://tabs.ultimate-guitar.com/tab/the-migrated-artist/migrated-song-chords-987",
+                    "The Migrated Artist",
+                    "Migrated Song",
+                    "Chords",
+                    5.0f64,
+                    "[tab][ch]C[/ch] [ch]F[/ch] [ch]G[/ch]\r\nMigrated song chords[/tab]",
+                    legacy_metadata_json,
+                    1615000000i64,
                 ],
             ).unwrap();
 
@@ -571,12 +592,14 @@ mod tests {
 
         let json_content = std::fs::read_to_string(&json_file).unwrap();
         assert!(!json_content.contains("raw_content")); // should not store content twice
+        assert!(!json_content.contains("applicature"));
+        assert!(!json_content.contains("alternatives"));
 
         let migrated_tab: TabData = serde_json::from_str(&json_content).unwrap();
         assert_eq!(migrated_tab.artist_name, "The Migrated Artist");
         assert_eq!(migrated_tab.song_name, "Migrated Song");
         assert_eq!(migrated_tab.version, 2);
-        assert_eq!(migrated_tab.saved_at, Some(1615000000));
+        assert_eq!(migrated_tab.capo.as_deref(), Some("3rd fret"));
 
         // Image should be migrated
         let image_file = artist_dir.join("artist_image");
