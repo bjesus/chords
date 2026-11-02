@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// A single search result from Ultimate Guitar.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,28 +57,20 @@ pub struct TuningInfo {
     pub name: String,
 }
 
-/// Chord fingering data for a single chord variant.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChordFingering {
-    pub frets: Vec<i32>,
-    pub fingers: Vec<i32>,
-}
-
 /// Complete data for a single tab/chord page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TabData {
+    #[serde(skip)]
     pub raw_content: String,
     pub artist_name: String,
     pub song_name: String,
     pub version: u32,
     pub tab_type: TabType,
-    pub rating: f64,
-    pub difficulty: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tuning: Option<TuningInfo>,
     pub tab_url: String,
-    pub alternatives: Vec<SearchResult>,
-    pub applicature: Option<HashMap<String, Vec<ChordFingering>>>,
 }
 
 /// Search response.
