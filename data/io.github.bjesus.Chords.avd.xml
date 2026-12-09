@@ -1,0 +1,54 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <group
+      android:translateX="22"
+      android:translateY="22"
+      android:scaleX="0.5"
+      android:scaleY="0.5">
+    <!-- Paper Profile (Bottom Edge) -->
+    <path
+        android:fillColor="#deddda"
+        android:pathData="M 24,16 H 104 A 12,12 0 0 1 116,28 V 104 A 12,12 0 0 1 104,116 H 24 A 12,12 0 0 1 12,104 V 28 A 12,12 0 0 1 24,16 Z" />
+    <!-- Paper Surface -->
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M 24,12 H 104 A 12,12 0 0 1 116,24 V 100 A 12,12 0 0 1 104,112 H 24 A 12,12 0 0 1 12,100 V 24 A 12,12 0 0 1 24,12 Z" />
+    <!-- Staff Lines -->
+    <path
+        android:strokeColor="#77767b"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M 24,36 L 104,36 M 24,48 L 104,48 M 24,60 L 104,60 M 24,72 L 104,72 M 24,84 L 104,84" />
+    <!-- Bookmark Main Surface -->
+    <path
+        android:fillColor="#e01b24"
+        android:pathData="M 60,12 L 76,12 L 76,52 L 68,44 L 60,52 Z" />
+    <!-- Bookmark Bottom Profile -->
+    <path
+        android:fillColor="#a51d2d"
+        android:pathData="M 60,52 L 68,44 L 76,52 L 76,54 L 68,46 L 60,54 Z" />
+    <!-- Ledger Line -->
+    <path
+        android:strokeColor="#77767b"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M 74,96 L 102,96" />
+    <!-- Treble Clef -->
+    <group
+        android:translateX="40"
+        android:translateY="72">
+      <path
+          android:strokeColor="#241f31"
+          android:strokeWidth="3.5"
+          android:strokeLineCap="round"
+          android:strokeLineJoin="round"
+          android:pathData="M -6,24 C 2,24 2,12 0,2 L 0,-44 C 0,-60 14,-60 14,-44 C 14,-28 -16,-16 -16,0 C -16,18 10,18 10,0 C 10,-16 -6,-16 -6,0" />
+      <path
+          android:fillColor="#241f31"
+          android:pathData="M -10,24 A 4,4 0 1 0 -2,24 A 4,4 0 1 0 -10,24 Z" />
+    </group>
+  </group>
+</vector>

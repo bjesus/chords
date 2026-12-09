@@ -6,7 +6,7 @@
   <style>
     <theme name="adw"/>
     <icon type="generate">
-      <drawable target="foreground" scale=".5" type="svg" path="src://data/io.github.bjesus.Chords.svg"/>
+      <drawable target="foreground" type="avd" path="src://data/io.github.bjesus.Chords.avd.xml"/>
       <color target="background">#FFFFFF</color>
     </icon>
   </style>
