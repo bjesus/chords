@@ -44,11 +44,12 @@ pub fn run() {
 
     app.connect_activate(move |app| {
         // Register icon search paths
+        #[cfg(not(target_os = "android"))]
         if let Some(display) = gtk4::gdk::Display::default() {
             let theme = gtk4::IconTheme::for_display(&display);
 
             // Dev build: source tree icons
-            #[cfg(all(not(target_os = "windows"), not(target_os = "android")))]
+            #[cfg(not(target_os = "windows"))]
             theme.add_search_path(&format!("{}/data/icons", env!("CARGO_MANIFEST_DIR")));
 
             // Windows bundle: icons next to the exe

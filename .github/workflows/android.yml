@@ -66,11 +66,11 @@ jobs:
         run: |
           find .pixiewood/bin-aarch64 -name '*.pc' | sort | head -n 40
           TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
-          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang++"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android28-clang"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android28-clang++"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
-          cargo build --target aarch64-linux-android --release
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android28-clang"
+          cargo build --lib --target aarch64-linux-android --release
 
       - name: Package Android APK
         run: |
