@@ -57,14 +57,14 @@ jobs:
       - name: Build GTK4 & Libadwaita C dependencies for Android
         run: |
           # Build all C subproject dependencies; the final 'chords' link fails until libchords.a is built below
-          ninja -C .pixiewood/build/aarch64 -k 0 || true
+          ninja -C .pixiewood/bin-aarch64 -k 0 || true
 
       - name: Build Rust staticlib for aarch64-linux-android
         env:
           PKG_CONFIG_ALLOW_CROSS: "1"
-          PKG_CONFIG_PATH: "${{ github.workspace }}/.pixiewood/build/aarch64/meson-uninstalled:${{ github.workspace }}/.pixiewood/build/aarch64/meson-private"
+          PKG_CONFIG_PATH: "${{ github.workspace }}/.pixiewood/bin-aarch64/meson-uninstalled:${{ github.workspace }}/.pixiewood/bin-aarch64/meson-private"
         run: |
-          find .pixiewood/build/aarch64 -name '*.pc' | sort
+          find .pixiewood/bin-aarch64 -name '*.pc' | sort | head -n 40
           TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
           export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang++"
