@@ -81,3 +81,4 @@ jobs:
         with:
           name: chords-android-debug-apk
           path: '.pixiewood/**/*.apk'
+          include-hidden-files: true
