@@ -26,6 +26,7 @@ pub struct TabView {
     scroll_speed_ms: Rc<Cell<u32>>,
     scroll_source_id: Rc<std::cell::RefCell<Option<glib::SourceId>>>,
     inhibit_cookie: Rc<Cell<Option<u32>>>,
+    editing: Rc<Cell<bool>>,
     css_provider: gtk::CssProvider,
 }
 
@@ -64,6 +65,7 @@ impl TabView {
             scroll_speed_ms: Rc::new(Cell::new(500)),
             scroll_source_id: Rc::new(std::cell::RefCell::new(None)),
             inhibit_cookie: Rc::new(Cell::new(None)),
+            editing: Rc::new(Cell::new(false)),
             css_provider,
         };
 
@@ -195,7 +197,11 @@ impl TabView {
     }
 
     fn rebuild_columns(&self) {
-        let cols = self.column_count.get().max(1) as usize;
+        let cols = if self.editing.get() {
+            1
+        } else {
+            self.column_count.get().max(1) as usize
+        };
         let lines = self.lines_cache.borrow();
 
         // Detect text direction from lyrics
@@ -220,6 +226,9 @@ impl TabView {
             Self::create_tags(&buffer, &cc, &sc);
             let text_view = Self::make_text_view(&buffer, self.transpose_steps.clone());
             text_view.set_direction(direction);
+            let editable = self.editing.get();
+            text_view.set_editable(editable);
+            text_view.set_cursor_visible(editable);
 
             Self::render_lines_into_buffer(&buffer, chunk, direction);
 
@@ -365,6 +374,36 @@ impl TabView {
     pub fn set_section_color(&self, color: &str) {
         *self.section_color.borrow_mut() = color.to_string();
         self.rebuild_columns();
+    }
+
+    // --- Edit mode ---
+    pub fn set_editable(&self, editable: bool) {
+        self.editing.set(editable);
+        if editable && self.text_views.borrow().len() > 1 {
+            // Collapse multi-column view into a single editable TextView
+            self.rebuild_columns();
+        }
+        for tv in self.text_views.borrow().iter() {
+            tv.set_editable(editable);
+            tv.set_cursor_visible(editable);
+        }
+        if editable {
+            if let Some(tv) = self.text_views.borrow().first() {
+                tv.grab_focus();
+            }
+        }
+    }
+
+    pub fn get_text(&self) -> String {
+        let buffers = self.buffers.borrow();
+        let parts: Vec<String> = buffers
+            .iter()
+            .map(|buf| {
+                let text = buf.text(&buf.start_iter(), &buf.end_iter(), true);
+                text.replace('\u{200F}', "")
+            })
+            .collect();
+        parts.join("\n")
     }
 
     // --- Column support ---

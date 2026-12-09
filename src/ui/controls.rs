@@ -25,12 +25,16 @@ pub struct Controls {
     // Save (toggle button — active = saved)
     pub save_button: gtk::ToggleButton,
 
-    // Callbacks (only for transpose and scroll — menu uses gio actions)
+    // Edit mode (toggle button — active = editing, visible only when saved)
+    pub edit_button: gtk::ToggleButton,
+
+    // Callbacks (only for transpose, scroll, and edit — menu uses gio actions)
     transpose_up_cbs: Rc<RefCell<Vec<Box<dyn Fn()>>>>,
     transpose_down_cbs: Rc<RefCell<Vec<Box<dyn Fn()>>>>,
     transpose_reset_cbs: Rc<RefCell<Vec<Box<dyn Fn()>>>>,
     scroll_toggle_cbs: Rc<RefCell<Vec<Box<dyn Fn(bool)>>>>,
     scroll_speed_cbs: Rc<RefCell<Vec<Box<dyn Fn(f64)>>>>,
+    edit_toggle_cbs: Rc<RefCell<Vec<Box<dyn Fn(bool)>>>>,
 }
 
 impl Controls {
@@ -204,6 +208,15 @@ impl Controls {
         save_button.add_css_class("flat");
 
         // ============================
+        // Edit button
+        // ============================
+        let edit_button = gtk::ToggleButton::new();
+        edit_button.set_icon_name("document-edit-symbolic");
+        edit_button.set_tooltip_text(Some("Edit song"));
+        edit_button.add_css_class("flat");
+        edit_button.set_visible(false);
+
+        // ============================
         // Build struct
         // ============================
         let controls = Controls {
@@ -214,11 +227,13 @@ impl Controls {
             menu_button,
             zoom_label,
             save_button,
+            edit_button: edit_button.clone(),
             transpose_up_cbs: Rc::new(RefCell::new(Vec::new())),
             transpose_down_cbs: Rc::new(RefCell::new(Vec::new())),
             transpose_reset_cbs: Rc::new(RefCell::new(Vec::new())),
             scroll_toggle_cbs: Rc::new(RefCell::new(Vec::new())),
             scroll_speed_cbs: Rc::new(RefCell::new(Vec::new())),
+            edit_toggle_cbs: Rc::new(RefCell::new(Vec::new())),
         };
 
         // Wire signals
@@ -262,6 +277,22 @@ impl Controls {
                 for cb in cbs.borrow().iter() { cb(val); }
             });
         }
+        {
+            let cbs = Rc::clone(&controls.edit_toggle_cbs);
+            let in_handler = Rc::new(Cell::new(false));
+            edit_button.connect_toggled(move |toggle| {
+                if in_handler.get() { return; }
+                in_handler.set(true);
+                let active = toggle.is_active();
+                toggle.set_tooltip_text(Some(if active {
+                    "Finish editing"
+                } else {
+                    "Edit song"
+                }));
+                for cb in cbs.borrow().iter() { cb(active); }
+                in_handler.set(false);
+            });
+        }
 
         controls
     }
@@ -281,6 +312,9 @@ impl Controls {
     }
     pub fn connect_scroll_speed_changed<F: Fn(f64) + 'static>(&self, f: F) {
         self.scroll_speed_cbs.borrow_mut().push(Box::new(f));
+    }
+    pub fn connect_edit_toggle<F: Fn(bool) + 'static>(&self, f: F) {
+        self.edit_toggle_cbs.borrow_mut().push(Box::new(f));
     }
 
     pub fn update_zoom_label(&self, font_size: i32) {
@@ -303,6 +337,18 @@ impl Controls {
             "Remove from library"
         } else {
             "Save to library"
+        }));
+    }
+
+    pub fn update_edit_state(&self, is_saved: bool, is_editing: bool) {
+        self.edit_button.set_visible(is_saved);
+        if !is_saved && self.edit_button.is_active() {
+            self.edit_button.set_active(false);
+        }
+        self.edit_button.set_tooltip_text(Some(if is_editing {
+            "Finish editing"
+        } else {
+            "Edit song"
         }));
     }
 }

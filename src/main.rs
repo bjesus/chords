@@ -40,6 +40,8 @@ fn main() {
 
     let _guard = rt.enter();
 
+    gtk4::glib::set_application_name("Chords");
+
     let app = adw::Application::builder()
         .application_id("io.github.bjesus.Chords")
         .build();

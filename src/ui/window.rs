@@ -103,6 +103,7 @@ impl Window {
         header_bar.pack_end(&controls.scroll_button);
         header_bar.pack_end(&controls.transpose_button);
         header_bar.pack_end(&controls.save_button);
+        header_bar.pack_end(&controls.edit_button);
 
         // Preferences
         let preferences = PreferencesManager::new();
@@ -195,6 +196,7 @@ impl Window {
         // Window — restore saved size
         let window = adw::ApplicationWindow::builder()
             .application(app)
+            .title("Chords")
             .default_width(settings.window_width())
             .default_height(settings.window_height())
             .content(&split_view)
@@ -303,7 +305,11 @@ impl Window {
         // Save window state on close
         {
             let s = self.settings.clone();
+            let w = Rc::clone(&win);
             self.window.connect_close_request(move |window| {
+                if w.controls.edit_button.is_active() {
+                    w.save_edited_tab();
+                }
                 let (width, height) = window.default_size();
                 s.set_window_width(width);
                 s.set_window_height(height);
@@ -442,6 +448,14 @@ impl Window {
             let w = Rc::clone(&win);
             self.controls.save_button.connect_clicked(move |_| {
                 w.toggle_save();
+            });
+        }
+
+        // Edit mode
+        {
+            let w = Rc::clone(&win);
+            self.controls.connect_edit_toggle(move |active| {
+                w.set_edit_mode(active);
             });
         }
 
@@ -659,6 +673,7 @@ impl Window {
 
         // ── Space key (event controller, capture phase) ──
         let scroll_btn = self.controls.scroll_button.clone();
+        let edit_btn = self.controls.edit_button.clone();
         let content_stack = self.content_stack.clone();
         let search_bar = self.search_bar.clone();
         let filter_bar_active = {
@@ -671,6 +686,7 @@ impl Window {
             if key == gtk::gdk::Key::space {
                 if !search_bar.is_search_mode()
                     && !filter_bar_active()
+                    && !edit_btn.is_active()
                     && content_stack.visible_child_name().as_deref() == Some("tab")
                 {
                     scroll_btn.set_active(!scroll_btn.is_active());
@@ -753,7 +769,7 @@ impl Window {
 
         let about = adw::AboutDialog::new();
         about.set_application_name("Chords");
-        about.set_version("0.4.0");
+        about.set_version("0.5.0");
         about.set_comments("A guitar chords viewer for GNOME");
         about.set_license_type(gtk::License::Gpl30);
         about.set_application_icon("io.github.bjesus.Chords");
@@ -1032,6 +1048,11 @@ impl Window {
     }
 
     fn display_tab(self: &Rc<Self>, tab: TabData) {
+        // Exit edit mode cleanly (saving any in-progress edits) before switching tabs
+        if self.controls.edit_button.is_active() {
+            self.controls.edit_button.set_active(false);
+        }
+
         // Stop auto-scroll if active (resets button, timer, and screen inhibit)
         self.controls.scroll_button.set_active(false);
 
@@ -1072,7 +1093,9 @@ impl Window {
             self.chord_panel.clear();
         }
 
-        self.controls.update_save_state(self.cache.is_saved(&tab.tab_url));
+        let is_saved = self.cache.is_saved(&tab.tab_url);
+        self.controls.update_save_state(is_saved);
+        self.controls.update_edit_state(is_saved, false);
 
         *self.parsed_lines.borrow_mut() = lines;
         *self.current_tab.borrow_mut() = Some(tab);
@@ -1108,13 +1131,78 @@ impl Window {
         let tab = self.current_tab.borrow().clone();
         if let Some(tab) = tab {
             if self.cache.is_saved(&tab.tab_url) {
+                if self.controls.edit_button.is_active() {
+                    self.controls.edit_button.set_active(false);
+                }
                 let _ = self.cache.remove_tab(&tab.tab_url);
                 self.controls.update_save_state(false);
+                self.controls.update_edit_state(false, false);
             } else {
                 let _ = self.cache.save_tab(&tab);
                 self.controls.update_save_state(true);
+                self.controls.update_edit_state(true, false);
             }
             self.sidebar.refresh(&self.cache);
+        }
+    }
+
+    fn set_edit_mode(self: &Rc<Self>, active: bool) {
+        if active {
+            let is_saved = self
+                .current_tab
+                .borrow()
+                .as_ref()
+                .map_or(false, |t| self.cache.is_saved(&t.tab_url));
+            if !is_saved {
+                self.controls.edit_button.set_active(false);
+                return;
+            }
+            self.controls.scroll_button.set_active(false);
+            self.controls.scroll_button.set_sensitive(false);
+            self.controls.transpose_button.set_sensitive(false);
+            self.tab_view.set_editable(true);
+        } else {
+            self.tab_view.set_editable(false);
+            self.controls.scroll_button.set_sensitive(true);
+            self.controls.transpose_button.set_sensitive(true);
+            self.save_edited_tab();
+        }
+    }
+
+    fn save_edited_tab(self: &Rc<Self>) {
+        let new_content = self.tab_view.get_text();
+        let updated_tab = {
+            let mut current = self.current_tab.borrow_mut();
+            if let Some(ref mut tab) = *current {
+                tab.raw_content = new_content;
+                Some(tab.clone())
+            } else {
+                None
+            }
+        };
+
+        if let Some(tab) = updated_tab {
+            if self.cache.is_saved(&tab.tab_url) {
+                let _ = self.cache.save_tab(&tab);
+            }
+
+            // Reset transposition since any displayed transposition is now baked into the edited text
+            self.transpose_steps.set(0);
+            self.controls.update_transpose_label(0);
+            self.chord_panel.set_transpose(0);
+            self.tab_view.set_transpose_steps(0);
+
+            let lines = parse_tab_content(&tab.raw_content);
+            self.tab_view.render_lines(&lines);
+
+            let unique_chords = Self::extract_unique_chords(&lines);
+            if !unique_chords.is_empty() {
+                self.chord_panel.set_chord_names(&unique_chords);
+            } else {
+                self.chord_panel.clear();
+            }
+
+            *self.parsed_lines.borrow_mut() = lines;
         }
     }
 
@@ -1137,5 +1225,9 @@ impl Window {
         self.controls.transpose_button.set_sensitive(sensitive);
         self.controls.scroll_button.set_sensitive(sensitive);
         self.controls.save_button.set_sensitive(sensitive);
+        self.controls.edit_button.set_sensitive(sensitive);
+        if !sensitive {
+            self.controls.edit_button.set_visible(false);
+        }
     }
 }
