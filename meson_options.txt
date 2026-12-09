@@ -1,0 +1,1 @@
+option('cargo_target', type: 'string', value: 'aarch64-linux-android', description: 'Rust target triple for Android build')

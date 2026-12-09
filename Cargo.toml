@@ -4,6 +4,14 @@ version = "0.5.0"
 edition = "2021"
 description = "A GTK4/Libadwaita guitar chords viewer"
 
+[lib]
+name = "chords"
+crate-type = ["rlib", "staticlib"]
+
+[[bin]]
+name = "chords"
+path = "src/main.rs"
+
 [dependencies]
 gtk4 = { version = "0.9", features = ["v4_10"] }
 libadwaita = { version = "0.7", features = ["v1_5"] }

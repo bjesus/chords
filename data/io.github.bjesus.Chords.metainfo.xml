@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application" xmlns="https://specifications.freedesktop.org/metainfo/1.0">
+  <id>io.github.bjesus.Chords</id>
+  <name>Chords</name>
+  <summary>A native GNOME guitar chords viewer</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>
+      Browse, search, edit, and save guitar chord sheets with a clean, performant interface.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/bjesus/chords</url>
+  <recommends>
+    <internet>always</internet>
+  </recommends>
+  <releases>
+    <release version="0.5.0" date="2026-12-09"/>
+  </releases>
+</component>
