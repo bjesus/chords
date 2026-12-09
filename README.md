@@ -10,6 +10,7 @@ Chords fetches tabs directly from [Ultimate Guitar](https://www.ultimate-guitar.
 
 - **Search** — Find songs online via Ctrl+F
 - **Library** — Save chords for offline access, filter with Ctrl+K
+- **Edit mode** — Edit lyrics and chords in-place for saved songs
 - **Transpose** — Shift chords up/down with correct voicings from a 12,000+ chord database
 - **Auto-scroll** — Hands-free scrolling with adjustable speed (toggle with Space)
 - **Chord diagrams** — Visual fingering charts for every chord in the song
