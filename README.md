@@ -26,6 +26,7 @@ Chords fetches tabs directly from [Ultimate Guitar](https://www.ultimate-guitar.
 - **Nix** — `nix run github:bjesus/chords`
 - **AppImage** — download from [Releases](https://github.com/bjesus/chords/releases)
 - **Windows** — download the `.zip` from [Releases](https://github.com/bjesus/chords/releases), extract, and run `chords.exe`
+- **Android (experimental)** — download the `.apk` from [Releases](https://github.com/bjesus/chords/releases) (`arm64`; optionally grant "All files access" in Android Settings to store your library in `Documents/Chords`)
 
 ### Building from source
 
