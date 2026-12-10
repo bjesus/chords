@@ -6,10 +6,12 @@ project('chords', 'c',
 gtk4_dep = dependency('gtk4')
 adw_dep = dependency('libadwaita-1')
 
-gnome = import('gnome')
-gnome.compile_schemas(
-  build_by_default: true,
-  depend_files: files('data/io.github.bjesus.Chords.gschema.xml'),
+custom_target('gschemas.compiled',
+  input: 'data/io.github.bjesus.Chords.gschema.xml',
+  output: 'gschemas.compiled',
+  command: ['glib-compile-schemas', '--targetdir=@OUTDIR@', meson.project_source_root() / 'data'],
+  install: true,
+  install_dir: get_option('datadir') / 'glib-2.0' / 'schemas',
 )
 install_data(
   'data/io.github.bjesus.Chords.gschema.xml',
