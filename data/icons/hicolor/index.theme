@@ -1,0 +1,18 @@
+[Icon Theme]
+Name=Hicolor
+Comment=Fallback icon theme
+Directories=scalable/actions,scalable/apps
+
+[scalable/actions]
+Size=16
+MinSize=1
+MaxSize=512
+Type=Scalable
+Context=Actions
+
+[scalable/apps]
+Size=128
+MinSize=1
+MaxSize=512
+Type=Scalable
+Context=Applications

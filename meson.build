@@ -15,9 +15,9 @@ install_data(
   'data/io.github.bjesus.Chords.metainfo.xml',
   install_dir: get_option('datadir') / 'metainfo',
 )
-install_data(
-  'data/io.github.bjesus.Chords.svg',
-  install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
+install_subdir(
+  'data/icons/hicolor',
+  install_dir: get_option('datadir') / 'icons',
   install_tag: 'runtime',
 )
 
