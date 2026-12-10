@@ -32,6 +32,13 @@ impl Cache {
     }
 
     pub fn library_path() -> Result<PathBuf, CacheError> {
+        #[cfg(target_os = "android")]
+        {
+            let shared = PathBuf::from("/storage/emulated/0/Documents/Chords");
+            if std::fs::create_dir_all(&shared).is_ok() && std::fs::read_dir(&shared).is_ok() {
+                return Ok(shared);
+            }
+        }
         let data_dir = dirs::data_dir()
             .ok_or_else(|| CacheError::Io("Could not determine data directory".into()))?;
         Ok(data_dir.join("chords").join("library"))

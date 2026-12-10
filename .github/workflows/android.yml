@@ -53,6 +53,7 @@ jobs:
         run: |
           pixiewood -v prepare --sdk "$ANDROID_HOME" --toolchain "$ANDROID_NDK_ROOT" pixiewood.xml
           pixiewood -v generate
+          sed -i 's|<uses-permission android:name="android.permission.INTERNET"/>|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>|' .pixiewood/android/app/src/main/AndroidManifest.xml
 
       - name: Build GTK4 & Libadwaita C dependencies for Android
         run: |
