@@ -20,7 +20,8 @@
   </dependencies>
   <build target="chords">
     <configure-options>
-      <option>-Dbuildtype=release</option>
+      <option>-Doptimization=2</option>
+      <option>-Ddebug=false</option>
       <option>-Dstrip=true</option>
       <option>-Dc_link_args=-Wl,-z,max-page-size=16384</option>
       <option>-Dcpp_link_args=-Wl,-z,max-page-size=16384</option>
